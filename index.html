@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interactive Cube</title>
+<meta name="description" content="A 3D cube with six working mini apps on its faces: Notes, To-do, Snake, Draw, Focus clock and Mines.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0c10; --fg:#f2efe8; --mut:#8c8e9a; --line:rgba(255,255,255,.1);
+  --orange:#ff7a3d; --lime:#c8f25a; --violet:#7c5cff; --pink:#ff4f7b; --navy:#161c36; --paper:#f4efe6;
+  --S:440px;
+  --ui:'Space Grotesk',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+
+/* backdrop */
+.bg{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.bg::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(255,255,255,.09) 1px,transparent 1.5px) 0 0/28px 28px;
+  -webkit-mask:radial-gradient(70% 70% at 50% 50%,#000 30%,transparent 100%);mask:radial-gradient(70% 70% at 50% 50%,#000 30%,transparent 100%)}
+.blob{position:absolute;width:52vmax;height:52vmax;border-radius:50%;filter:blur(90px);opacity:.28}
+.blob.a{background:var(--orange);left:-18vmax;top:-22vmax}
+.blob.b{background:var(--violet);right:-20vmax;bottom:-24vmax;opacity:.32}
+
+/* HUD */
+.hud{position:fixed;left:max(28px,env(safe-area-inset-left));top:calc(24px + env(safe-area-inset-top));z-index:5;max-width:290px;pointer-events:none}
+.hud h1{margin:0;font-size:46px;line-height:.92;letter-spacing:-.04em;font-weight:700}
+.hud h1 span{color:var(--orange)}
+.hud p{margin:14px 0 0;color:var(--mut);font-size:15px;line-height:1.45}
+.hud kbd{font-family:var(--mono);font-size:12px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--fg)}
+.top-right{position:fixed;right:max(24px,env(safe-area-inset-right));top:calc(22px + env(safe-area-inset-top));z-index:5;display:flex;gap:10px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:rgba(255,255,255,.04);
+  color:var(--fg);text-decoration:none;font-size:14px;font-weight:500;backdrop-filter:blur(8px)}
+.chip:hover{background:rgba(255,255,255,.09)}
+.chip svg{width:16px;height:16px}
+#sound[aria-pressed=false] .on,#sound[aria-pressed=true] .off{display:none}
+
+/* stage */
+#viewport{position:fixed;inset:0;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#viewport.dragging{cursor:grabbing}
+#scaler{width:var(--S);height:var(--S);margin-bottom:56px;pointer-events:none}
+#scene{width:100%;height:100%;perspective:1800px;perspective-origin:50% 42%;pointer-events:none}
+#cube{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .75s cubic-bezier(.2,.85,.22,1.08)}
+#cube.free{transition:none}
+.face{position:absolute;inset:0;border-radius:30px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;pointer-events:auto;flex-direction:column;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 -40px 80px -40px rgba(0,0,0,.25)}
+.face:not(.front){pointer-events:none}
+.face::after{content:'';position:absolute;inset:0;background:#05060a;opacity:0;pointer-events:none;transition:opacity .45s;border-radius:inherit}
+#cube:not(.free) .face:not(.front)::after{opacity:.38}
+.face[data-i="0"]{transform:rotateY(0deg) translateZ(calc(var(--S) / 2))}
+.face[data-i="1"]{transform:rotateY(90deg) translateZ(calc(var(--S) / 2))}
+.face[data-i="2"]{transform:rotateY(180deg) translateZ(calc(var(--S) / 2))}
+.face[data-i="3"]{transform:rotateY(-90deg) translateZ(calc(var(--S) / 2))}
+.face[data-i="4"]{transform:rotateX(90deg) translateZ(calc(var(--S) / 2))}
+.face[data-i="5"]{transform:rotateX(-90deg) translateZ(calc(var(--S) / 2))}
+
+/* title bar: grab it to spin */
+.bar{flex:none;height:56px;display:flex;align-items:center;gap:12px;padding:0 18px 0 20px;cursor:grab;touch-action:none}
+.bar .no{font:700 13px/1 var(--mono);opacity:.55}
+.bar .nm{font-weight:700;font-size:21px;letter-spacing:-.02em}
+.bar .grip{margin-left:auto;width:26px;height:16px;opacity:.4;background:radial-gradient(circle,currentColor 1.6px,transparent 2.2px) 0 0/8.6px 8px}
+.bar:hover .grip{opacity:.75}
+.body{flex:1;min-height:0;padding:0 20px 20px;display:flex;flex-direction:column;gap:12px;position:relative}
+.btn{height:36px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:transform .1s,background .15s}
+.btn:active{transform:translateY(1px) scale(.98)}
+
+/* 01 Notes */
+#f-notes{background:linear-gradient(160deg,#fbf7ef,#efe8db);color:#1b1a1f}
+#notes{flex:1;resize:none;border:0;outline:none;background:transparent;font:500 22px/34px Georgia,'Times New Roman',serif;color:#1b1a1f;padding:0 2px;
+  background-image:repeating-linear-gradient(transparent 0 33px,rgba(27,26,31,.12) 33px 34px);background-attachment:local;caret-color:var(--pink)}
+#notes::selection{background:rgba(124,92,255,.3)}
+.meta{display:flex;justify-content:space-between;font:500 13px/1 var(--mono);opacity:.6}
+#n-saved{transition:opacity .3s}
+
+/* 02 To-do */
+#f-todo{background:linear-gradient(160deg,#d6ff6b,#b4e23f);color:#13140f}
+.t-add{display:flex;gap:8px}
+#t-in{flex:1;min-width:0;height:42px;border-radius:13px;border:0;outline:none;padding:0 14px;background:rgba(19,20,15,.1);font-size:16px;font-weight:500}
+#t-in::placeholder{color:rgba(19,20,15,.5)}
+#t-in:focus{background:rgba(19,20,15,.16)}
+.t-add .btn{height:42px;width:42px;padding:0;background:#13140f;color:var(--lime);font-size:24px;border-radius:13px}
+.t-tabs{display:flex;gap:6px;align-items:center}
+.t-tabs button{height:28px;padding:0 11px;border-radius:99px;font-size:13px;font-weight:600;background:rgba(19,20,15,.08)}
+.t-tabs button[aria-pressed=true]{background:#13140f;color:var(--lime)}
+.t-tabs .count{margin-left:auto;font:600 12px/1 var(--mono);opacity:.65}
+#t-list{flex:1;min-height:0;margin:0;padding:0;list-style:none;overflow:auto;display:flex;flex-direction:column;gap:6px;scrollbar-width:thin}
+#t-list li{display:flex;align-items:center;gap:11px;min-height:44px;padding:6px 8px 6px 10px;border-radius:13px;background:rgba(255,255,255,.4);animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.96);opacity:0}}
+#t-list li .ck{flex:none;width:24px;height:24px;border-radius:8px;border:2px solid #13140f;display:grid;place-items:center}
+#t-list li .ck svg{width:15px;height:15px;opacity:0}
+#t-list li.done .ck{background:#13140f;color:var(--lime)}
+#t-list li.done .ck svg{opacity:1}
+#t-list li .tx{flex:1;min-width:0;font-size:16px;font-weight:500;overflow-wrap:anywhere}
+#t-list li.done .tx{text-decoration:line-through;opacity:.5}
+#t-list li .x{flex:none;width:30px;height:30px;border-radius:9px;opacity:.35;font-size:20px;line-height:1}
+#t-list li:hover .x,#t-list li .x:focus-visible{opacity:.85}
+#t-list .x:hover{background:rgba(19,20,15,.1)}
+#t-list .empty{background:none;justify-content:center;opacity:.55;font-weight:500;animation:none}
+.t-foot{display:flex;justify-content:flex-end}
+.t-foot button{font-size:13px;font-weight:600;opacity:.6;text-decoration:underline;text-underline-offset:3px}
+.t-foot button:hover{opacity:1}
+
+/* 03 Snake */
+#f-snake{background:linear-gradient(160deg,#18231a,#0e150f);color:#d9ff7a}
+.s-top{display:flex;align-items:center;gap:16px;font:700 14px/1 var(--mono)}
+.s-top b{font-size:22px;margin-left:6px;color:#fff}
+.s-top .btn{margin-left:auto;background:#d9ff7a;color:#0e150f;height:32px}
+.s-wrap{position:relative;align-self:center;width:320px;height:320px}
+#s-cv{display:block;width:320px;height:320px;border-radius:16px;touch-action:none;box-shadow:0 0 0 2px rgba(217,255,122,.15)}
+#s-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;border-radius:16px;background:rgba(9,14,10,.72);font:700 16px/1.5 var(--mono);pointer-events:none;transition:opacity .2s}
+#s-msg span{display:block;font-size:30px;color:#fff;letter-spacing:-.02em;font-family:var(--ui)}
+#s-msg.hide{opacity:0}
+
+/* 04 Draw */
+#f-draw{background:linear-gradient(160deg,#1d2650,#131833);color:#eef1ff}
+#d-cv{display:block;width:100%;flex:1;min-height:0;border-radius:16px;background:#0c1026;touch-action:none;cursor:crosshair;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.d-tools{display:flex;align-items:center;gap:7px}
+.sw{width:28px;height:28px;border-radius:50%;background:var(--c);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .12s}
+.sw:hover{transform:scale(1.1)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 3px #131833,0 0 0 5px #eef1ff}
+#d-size{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.08);display:grid;place-items:center;margin-left:4px}
+#d-size i{display:block;border-radius:50%;background:currentColor}
+.d-tools .btn{background:rgba(255,255,255,.08);height:34px;padding:0 11px;font-size:13px}
+.d-tools .btn:hover{background:rgba(255,255,255,.15)}
+.d-tools .sp{flex:1}
+
+/* 05 Focus */
+#f-focus{background:linear-gradient(160deg,#ff8a4c,#f2612a);color:#1d0d05}
+.c-row{display:flex;align-items:center;gap:20px}
+#clock{flex:none;width:150px;height:150px}
+.c-now b{display:block;font:700 46px/1 var(--mono);letter-spacing:-.04em}
+.c-now span{display:block;margin-top:8px;font-size:15px;font-weight:600;opacity:.7}
+.timer{margin-top:auto;border-radius:20px;background:rgba(29,13,5,.12);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.timer-top{display:flex;align-items:baseline;justify-content:space-between}
+.timer-top small{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.65}
+#tm{font:700 54px/1 var(--mono);letter-spacing:-.05em}
+.prog{height:6px;border-radius:3px;background:rgba(29,13,5,.15);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:#1d0d05;border-radius:inherit;transition:width .3s linear}
+.timer-btns{display:flex;gap:6px}
+.timer-btns .btn{background:rgba(29,13,5,.12);height:34px;padding:0 12px}
+.timer-btns .btn[aria-pressed=true]{background:#1d0d05;color:#ffb48a}
+#tm-go{margin-left:auto;background:#1d0d05!important;color:#ffb48a;min-width:84px}
+#f-focus.ring{animation:ring .5s ease-in-out 4}
+@keyframes ring{50%{filter:brightness(1.25) saturate(1.2)}}
+
+/* 06 Mines */
+#f-mines{background:linear-gradient(160deg,#8b6eff,#6243f0);color:#fff}
+.m-top{display:flex;align-items:center;gap:10px;font:700 15px/1 var(--mono)}
+.m-top .stat{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:10px;background:rgba(20,8,70,.25)}
+.m-top .btn{height:32px;background:rgba(255,255,255,.16);font-size:13px}
+.m-top .btn[aria-pressed=true]{background:#ffd84d;color:#2a1580}
+#m-reset{margin-left:auto}
+.m-wrap{position:relative;align-self:center}
+#m-grid{display:grid;grid-template-columns:repeat(8,36px);gap:4px}
+.cell{width:36px;height:36px;border-radius:10px;background:linear-gradient(#a28bff,#8063ff);box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -4px 0 rgba(30,10,110,.35);
+  font:700 18px/36px var(--mono);text-align:center;position:relative}
+.cell:hover{filter:brightness(1.1)}
+.cell.open{background:rgba(20,8,70,.28);box-shadow:none;filter:none;cursor:default}
+.cell.n1{color:#9ff0ff}.cell.n2{color:#c8f25a}.cell.n3{color:#ffb48a}.cell.n4{color:#ff8fb0}.cell.n5,.cell.n6,.cell.n7,.cell.n8{color:#ffd84d}
+.cell.flag::after{content:'';position:absolute;left:13px;top:8px;border-left:15px solid #ffd84d;border-top:9px solid transparent;border-bottom:9px solid transparent}
+.cell.flag::before{content:'';position:absolute;left:11px;top:8px;width:3px;height:21px;border-radius:2px;background:#fff}
+.cell.mine::after{content:'';position:absolute;inset:10px;border-radius:50%;background:#14082e;box-shadow:inset 4px 4px 0 -1px rgba(255,255,255,.35)}
+.cell.boom{background:var(--pink)}
+#m-msg{position:absolute;inset:0;display:grid;place-items:center;border-radius:14px;background:rgba(30,12,110,.55);backdrop-filter:blur(2px);font-weight:700;font-size:22px;text-align:center;opacity:0;pointer-events:none;transition:opacity .3s}
+#m-msg.show{opacity:1}
+#m-msg small{display:block;font-size:14px;font-weight:500;opacity:.8;margin-top:6px}
+
+/* dock */
+#dock{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;display:flex;flex-direction:column;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px)}
+.tabs{display:flex;gap:4px;padding:5px;border-radius:99px;background:rgba(20,21,28,.75);border:1px solid var(--line);backdrop-filter:blur(12px);overflow-x:auto;max-width:100%;scrollbar-width:none}
+.tabs button{flex:none;height:38px;padding:0 14px 0 11px;border-radius:99px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--mut);transition:background .2s,color .2s}
+.tabs button i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.tabs button:hover{color:var(--fg)}
+.tabs button[aria-current=true]{background:rgba(255,255,255,.1);color:var(--fg)}
+.tabs .roll{color:var(--fg);border-left:1px solid var(--line);border-radius:0 99px 99px 0;margin-left:2px;padding-left:12px}
+.tabs .roll svg{width:17px;height:17px}
+.hint{font-size:12.5px;color:var(--mut)}
+.hint kbd{font-family:var(--mono);font-size:11px;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--fg)}
+
+@media (max-width:760px){
+  .hud{max-width:none;right:20px}
+  .hud h1{font-size:32px}
+  .hud p{display:none}
+  .tabs button span{display:none}
+  .tabs button{padding:0 12px}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){#cube{transition-duration:.01s}#t-list li{animation:none}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><div class="blob a"></div><div class="blob b"></div></div>
+
+<header class="hud">
+  <h1>Interactive<br><span>Cube.</span></h1>
+  <p>Six small apps on one cube. Drag the background or any face's top bar to spin it, or use <kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd>.</p>
+</header>
+
+<div class="top-right">
+  <button class="chip" id="sound" aria-pressed="true" aria-label="Sound">
+    <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+  </button>
+  <a class="chip" href="https://github.com/mahanthdu2007-hue/Interactive-Cube" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+    <span>GitHub</span>
+  </a>
+</div>
+
+<main id="viewport" aria-label="A cube you can spin. Each face is a working app.">
+  <div id="scaler">
+    <div id="scene">
+      <div id="cube" class="free">
+
+        <section class="face" data-i="0" id="f-notes" aria-label="Notes">
+          <header class="bar" title="Drag to spin"><span class="no">01</span><span class="nm">Notes</span><span class="grip"></span></header>
+          <div class="body">
+            <textarea id="notes" spellcheck="false" aria-label="Notes"></textarea>
+            <div class="meta"><span id="n-count"></span><span id="n-saved">saved</span></div>
+          </div>
+        </section>
+
+        <section class="face" data-i="1" id="f-todo" aria-label="To-do">
+          <header class="bar" title="Drag to spin"><span class="no">02</span><span class="nm">To-do</span><span class="grip"></span></header>
+          <div class="body">
+            <form class="t-add" id="t-form" autocomplete="off">
+              <input id="t-in" maxlength="80" placeholder="Add a task and press Enter" aria-label="New task">
+              <button class="btn" aria-label="Add task">+</button>
+            </form>
+            <div class="t-tabs" role="group" aria-label="Filter">
+              <button data-f="all" aria-pressed="true">All</button><button data-f="open" aria-pressed="false">Open</button><button data-f="done" aria-pressed="false">Done</button>
+              <span class="count" id="t-count"></span>
+            </div>
+            <ul id="t-list"></ul>
+            <div class="t-foot"><button id="t-clear">Clear done</button></div>
+          </div>
+        </section>
+
+        <section class="face" data-i="2" id="f-snake" aria-label="Snake">
+          <header class="bar" title="Drag to spin"><span class="no">03</span><span class="nm">Snake</span><span class="grip"></span></header>
+          <div class="body">
+            <div class="s-top"><span>SCORE<b id="s-score">0</b></span><span>BEST<b id="s-best">0</b></span><button class="btn" id="s-go">Play</button></div>
+            <div class="s-wrap">
+              <canvas id="s-cv" width="640" height="640" aria-label="Snake board"></canvas>
+              <div id="s-msg"><div><span id="s-title">Snake</span>Arrows / WASD / swipe<br>Space or tap to start</div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="face" data-i="3" id="f-draw" aria-label="Draw">
+          <header class="bar" title="Drag to spin"><span class="no">04</span><span class="nm">Draw</span><span class="grip"></span></header>
+          <div class="body">
+            <canvas id="d-cv" aria-label="Drawing canvas"></canvas>
+            <div class="d-tools" id="d-tools">
+              <button id="d-size" aria-label="Brush size"><i></i></button>
+              <span class="sp"></span>
+              <button class="btn" id="d-undo">Undo</button>
+              <button class="btn" id="d-clear">Clear</button>
+              <button class="btn" id="d-save">Save</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="face" data-i="4" id="f-focus" aria-label="Focus clock">
+          <header class="bar" title="Drag to spin"><span class="no">05</span><span class="nm">Focus</span><span class="grip"></span></header>
+          <div class="body">
+            <div class="c-row">
+              <svg id="clock" viewBox="0 0 200 200" aria-hidden="true">
+                <circle cx="100" cy="100" r="96" fill="rgba(29,13,5,.12)"/>
+                <g id="c-ticks"></g>
+                <line id="c-h" x1="100" y1="108" x2="100" y2="52" stroke="#1d0d05" stroke-width="9" stroke-linecap="round"/>
+                <line id="c-m" x1="100" y1="112" x2="100" y2="30" stroke="#1d0d05" stroke-width="6" stroke-linecap="round"/>
+                <line id="c-s" x1="100" y1="120" x2="100" y2="22" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+                <circle cx="100" cy="100" r="7" fill="#fff"/>
+              </svg>
+              <div class="c-now"><b id="c-time">00:00</b><span id="c-date"></span></div>
+            </div>
+            <div class="timer">
+              <div class="timer-top"><small id="tm-label">Focus timer</small><span id="tm">25:00</span></div>
+              <div class="prog"><i id="tm-bar"></i></div>
+              <div class="timer-btns">
+                <button class="btn" data-min="5" aria-pressed="false">5</button>
+                <button class="btn" data-min="15" aria-pressed="false">15</button>
+                <button class="btn" data-min="25" aria-pressed="true">25</button>
+                <button class="btn" id="tm-reset">Reset</button>
+                <button class="btn" id="tm-go">Start</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="face" data-i="5" id="f-mines" aria-label="Mines">
+          <header class="bar" title="Drag to spin"><span class="no">06</span><span class="nm">Mines</span><span class="grip"></span></header>
+          <div class="body">
+            <div class="m-top">
+              <span class="stat" title="Mines left">&#9873; <span id="m-left">10</span></span>
+              <span class="stat" title="Time">&#9201; <span id="m-time">0</span></span>
+              <button class="btn" id="m-flag" aria-pressed="false">Flag mode</button>
+              <button class="btn" id="m-reset">New</button>
+            </div>
+            <div class="m-wrap" title="Right-click or long-press to flag"><div id="m-grid" role="grid" aria-label="Minefield"></div><div id="m-msg" aria-live="polite"></div></div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</main>
+
+<nav id="dock" aria-label="Faces">
+  <div class="tabs" id="tabs"></div>
+  <div class="hint"><kbd>1</kbd>–<kbd>6</kbd> jump to a face &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> spin</div>
+</nav>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cube:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('cube:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+/* ------------------------------------------------------------ sound */
+const Sound = (() => {
+  let ctx = null, muted = store.get('muted', false);
+  const btn = $('#sound');
+  btn.setAttribute('aria-pressed', !muted);
+  btn.addEventListener('click', () => { muted = !muted; store.set('muted', muted); btn.setAttribute('aria-pressed', !muted); if (!muted) play('tick'); });
+  function ac() {
+    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function tone(f, t, dur, type = 'sine', vol = .12, f2) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur + .02);
+  }
+  const fx = {
+    tick: t => tone(1400, t, .04, 'sine', .05, 900),
+    whoosh: t => tone(260, t, .22, 'triangle', .06, 520),
+    eat: t => { tone(660, t, .08, 'square', .05); tone(990, t + .06, .1, 'square', .05); },
+    over: t => tone(300, t, .45, 'sawtooth', .07, 70),
+    pop: t => tone(520, t, .07, 'triangle', .08, 760),
+    boom: t => tone(120, t, .5, 'sawtooth', .1, 40),
+    win: t => [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * .09, .25, 'triangle', .09)),
+    bell: t => [880, 1320, 880, 1320].forEach((f, i) => tone(f, t + i * .28, .5, 'sine', .12))
+  };
+  function play(name) { if (muted) return; try { const c = ac(); if (c) fx[name](c.currentTime + .005); } catch (e) {} }
+  return { play };
+})();
+
+/* ------------------------------------------------------------ the cube */
+const S = 440;
+const cube = $('#cube'), viewport = $('#viewport'), scaler = $('#scaler');
+const faces = $$('.face');
+const NAMES = ['Notes', 'To-do', 'Snake', 'Draw', 'Focus', 'Mines'];
+const COLORS = ['#f4efe6', '#c8f25a', '#4caf50', '#5468ff', '#ff7a3d', '#7c5cff'];
+let front = -1;
+const listeners = [];
+
+/* The cube's orientation is a 3x3 rotation matrix, so a drag always turns it the way the pointer moves. */
+const I3 = () => [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const mul = (A, B) => A.map((r, i) => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+function rot(axis, deg) {
+  const a = deg * Math.PI / 180, q = deg % 90 === 0;
+  const c = q ? Math.round(Math.cos(a)) : Math.cos(a), s = q ? Math.round(Math.sin(a)) : Math.sin(a);
+  return axis === 'x' ? [[1, 0, 0], [0, c, -s], [0, s, c]] : [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+}
+function tidy(M) {   // keep the matrix a clean rotation after many small drags
+  const n = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+  const a = n([M[0][0], M[1][0], M[2][0]]);
+  let b = [M[0][1], M[1][1], M[2][1]]; const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  b = n(b.map((x, i) => x - d * a[i]));
+  const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  return [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]]];
+}
+const NORMALS = [[0, 0, 1], [1, 0, 0], [0, 0, -1], [-1, 0, 0], [0, -1, 0], [0, 1, 0]];
+const TARGET = [I3(), rot('y', -90), rot('y', 180), rot('y', 90), rot('x', -90), rot('x', 90)];
+let R = mul(rot('x', -20), rot('y', 32));
+
+function apply() {
+  const m = R, f = x => (Math.abs(x) < 1e-9 ? 0 : +x.toFixed(6));
+  cube.style.transform = `translateZ(${-S / 2}px) matrix3d(${f(m[0][0])},${f(m[1][0])},${f(m[2][0])},0,${f(m[0][1])},${f(m[1][1])},${f(m[2][1])},0,${f(m[0][2])},${f(m[1][2])},${f(m[2][2])},0,0,0,0,1)`;
+}
+function facing() {   // the face whose outward normal points most toward the viewer
+  let best = 0, z = -2;
+  NORMALS.forEach((n, i) => { const v = R[2][0] * n[0] + R[2][1] * n[1] + R[2][2] * n[2]; if (v > z) { z = v; best = i; } });
+  return best;
+}
+
+function setFront(i) {
+  front = i;
+  faces.forEach((f, k) => {
+    const on = k === i;
+    f.classList.toggle('front', on);
+    if (on) { f.removeAttribute('inert'); f.removeAttribute('aria-hidden'); }
+    else { f.setAttribute('inert', ''); f.setAttribute('aria-hidden', 'true'); }
+  });
+  $$('#tabs button[data-i]').forEach(b => b.setAttribute('aria-current', +b.dataset.i === i));
+  listeners.forEach(fn => fn(i));
+  if (i >= 0) store.set('face', i);
+}
+
+function goTo(i, quiet) {
+  if (i < 0 || i > 5) return;
+  cube.classList.remove('free');
+  R = TARGET[i].map(r => r.slice());
+  apply(); setFront(i);
+  if (!quiet) Sound.play('whoosh');
+}
+
+/* spin with the keyboard: turn a quarter in screen space, then settle on the face that came round */
+function step(dir) {
+  const turn = { left: rot('y', 90), right: rot('y', -90), up: rot('x', -90), down: rot('x', 90) }[dir];
+  R = mul(turn, R); goTo(facing());
+}
+
+/* spin with the pointer: background or a face's title bar */
+let drag = null;
+viewport.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const face = e.target.closest('.face');
+  if (face && !e.target.closest('.bar')) return;
+  drag = { moved: false, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0 };
+  try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+});
+function spinBy(dx, dy) {
+  const k = .38 / (parseFloat(scaler.dataset.k) || 1);
+  R = tidy(mul(mul(rot('y', dx * k), rot('x', -dy * k)), R));
+}
+viewport.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    // freeze the cube where it is on screen right now, mid-transition included
+    cube.classList.add('free'); viewport.classList.add('dragging'); setFront(-1);
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  }
+  const now = performance.now(), dt = Math.max(1, now - drag.lt), mx = e.clientX - drag.lx, my = e.clientY - drag.ly;
+  drag.vx = .75 * drag.vx + .25 * mx / dt; drag.vy = .75 * drag.vy + .25 * my / dt;
+  drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = now;
+  spinBy(mx, my); apply();
+});
+function release() {
+  if (!drag) return;
+  const d = drag; drag = null; viewport.classList.remove('dragging');
+  if (!d.moved) return;
+  if (performance.now() - d.lt < 80) spinBy(d.vx * 130, d.vy * 130);   // a little fling
+  goTo(facing());
+}
+viewport.addEventListener('pointerup', release);
+viewport.addEventListener('pointercancel', release);
+
+/* scroll wheel on the background spins too */
+let wheelLock = 0;
+viewport.addEventListener('wheel', e => {
+  if (e.target.closest('.face.front .body')) return;
+  e.preventDefault();
+  const now = Date.now(); if (now < wheelLock) return; wheelLock = now + 450;
+  const h = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+  step(h ? (e.deltaX > 0 ? 'right' : 'left') : (e.deltaY > 0 ? 'down' : 'up'));
+}, { passive: false });
+
+/* dock */
+const tabs = $('#tabs');
+NAMES.forEach((n, i) => {
+  const b = document.createElement('button');
+  b.dataset.i = i; b.style.setProperty('--c', COLORS[i]);
+  b.innerHTML = `<i></i><span>${n}</span>`; b.setAttribute('aria-label', n);
+  b.addEventListener('click', () => goTo(i));
+  tabs.appendChild(b);
+});
+const roll = document.createElement('button');
+roll.className = 'roll'; roll.setAttribute('aria-label', 'Random face');
+roll.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg><span>Roll</span>';
+roll.addEventListener('click', () => {
+  let i; do { i = (Math.random() * 6) | 0; } while (i === front);
+  goTo(i);
+});
+tabs.appendChild(roll);
+
+/* keys */
+const typing = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (typing(e.target)) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (front === 2 && Snake.wants(e)) return;
+  const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+  if (map[e.key]) { e.preventDefault(); step(map[e.key]); return; }
+  if (/^[1-6]$/.test(e.key)) { goTo(+e.key - 1); }
+});
+
+/* fit the cube to the window */
+function fit() {
+  const w = innerWidth, h = innerHeight, small = w < 760;
+  const room = Math.min(w - 32, h - (small ? 190 : 170));
+  const k = Math.max(.5, Math.min(1.2, room / (S * (small ? 1.06 : 1.22))));
+  scaler.style.transform = `scale(${k})`; scaler.dataset.k = k;
+}
+addEventListener('resize', fit); fit();
+
+/* ------------------------------------------------------------ 01 Notes */
+const notes = $('#notes'), nCount = $('#n-count'), nSaved = $('#n-saved');
+notes.value = store.get('notes', 'This cube is plain HTML and CSS.\nClick here and type.\nIt saves itself in your browser.');
+let nTimer;
+function countNotes() {
+  const t = notes.value.trim(), w = t ? t.split(/\s+/).length : 0;
+  nCount.textContent = `${w} word${w === 1 ? '' : 's'} · ${notes.value.length} chars`;
+}
+notes.addEventListener('input', () => {
+  countNotes(); nSaved.textContent = 'saving…'; clearTimeout(nTimer);
+  nTimer = setTimeout(() => { store.set('notes', notes.value); nSaved.textContent = 'saved'; }, 400);
+});
+countNotes();
+
+/* ------------------------------------------------------------ 02 To-do */
+let todos = store.get('todos', [
+  { t: 'Spin the cube by dragging the background', d: false },
+  { t: 'Score 15 in Snake', d: false },
+  { t: 'Push this to GitHub', d: true }
+]);
+let filter = 'all';
+const tList = $('#t-list'), tIn = $('#t-in'), tCount = $('#t-count');
+const CK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
+function saveTodos() { store.set('todos', todos); }
+function renderTodos() {
+  tList.textContent = '';
+  const shown = todos.map((x, i) => [x, i]).filter(([x]) => filter === 'all' || (filter === 'done') === x.d);
+  if (!shown.length) {
+    const li = document.createElement('li'); li.className = 'empty';
+    li.textContent = filter === 'done' ? 'Nothing finished yet' : todos.length ? 'All done. Nice.' : 'No tasks. Add one above.';
+    tList.appendChild(li);
+  }
+  for (const [x, i] of shown) {
+    const li = document.createElement('li'); if (x.d) li.className = 'done';
+    const ck = document.createElement('button'); ck.className = 'ck'; ck.innerHTML = CK;
+    ck.setAttribute('aria-label', (x.d ? 'Mark open: ' : 'Mark done: ') + x.t);
+    ck.addEventListener('click', () => { x.d = !x.d; saveTodos(); renderTodos(); Sound.play(x.d ? 'pop' : 'tick'); });
+    const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = x.t;
+    const del = document.createElement('button'); del.className = 'x'; del.textContent = '×'; del.setAttribute('aria-label', 'Delete: ' + x.t);
+    del.addEventListener('click', () => { todos.splice(i, 1); saveTodos(); renderTodos(); Sound.play('tick'); });
+    li.append(ck, tx, del); tList.appendChild(li);
+  }
+  const open = todos.filter(x => !x.d).length;
+  tCount.textContent = `${open} left`;
+}
+$('#t-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = tIn.value.trim(); if (!t) return;
+  todos.unshift({ t, d: false }); tIn.value = '';
+  if (filter === 'done') setFilter('all');
+  saveTodos(); renderTodos(); Sound.play('pop');
+});
+function setFilter(f) { filter = f; $$('.t-tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === f)); renderTodos(); }
+$$('.t-tabs button').forEach(b => b.addEventListener('click', () => setFilter(b.dataset.f)));
+$('#t-clear').addEventListener('click', () => { todos = todos.filter(x => !x.d); saveTodos(); renderTodos(); });
+renderTodos();
+
+/* ------------------------------------------------------------ 03 Snake */
+const Snake = (() => {
+  const cv = $('#s-cv'), g = cv.getContext('2d'), N = 16, C = cv.width / N;
+  const scoreEl = $('#s-score'), bestEl = $('#s-best'), goBtn = $('#s-go'), msg = $('#s-msg'), title = $('#s-title');
+  let snake, dir, queue, food, score, speed, timer = 0, running = false, over = false, best = store.get('snakeBest', 0);
+  bestEl.textContent = best;
+
+  function reset() {
+    snake = [{ x: 6, y: 8 }, { x: 5, y: 8 }, { x: 4, y: 8 }];
+    dir = { x: 1, y: 0 }; queue = []; score = 0; speed = 135; over = false;
+    scoreEl.textContent = 0; placeFood(); draw();
+  }
+  function placeFood() {
+    do { food = { x: (Math.random() * N) | 0, y: (Math.random() * N) | 0 }; } while (snake.some(s => s.x === food.x && s.y === food.y));
+  }
+  function rr(x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); }
+  function draw() {
+    g.fillStyle = '#0a110b'; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = 'rgba(217,255,122,.07)';
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { g.beginPath(); g.arc(x * C + C / 2, y * C + C / 2, 2.2, 0, 7); g.fill(); }
+    const p = C * .12;
+    g.fillStyle = '#ff4f7b'; g.shadowColor = '#ff4f7b'; g.shadowBlur = 18;
+    g.beginPath(); g.arc(food.x * C + C / 2, food.y * C + C / 2, C * .34, 0, 7); g.fill();
+    g.shadowBlur = 0;
+    snake.forEach((s, i) => {
+      g.fillStyle = i === 0 ? '#eaff9e' : `hsl(${82 - Math.min(i, 30) * .6},${90 - Math.min(i, 30)}%,${62 - Math.min(i, 30) * .5}%)`;
+      rr(s.x * C + p, s.y * C + p, C - 2 * p, C - 2 * p, C * .26);
+    });
+    const h = snake[0];   // eyes
+    g.fillStyle = '#0a110b';
+    const ex = dir.y ? [-.17, .17] : [dir.x * .15, dir.x * .15], ey = dir.x ? [-.17, .17] : [dir.y * .15, dir.y * .15];
+    for (let k = 0; k < 2; k++) { g.beginPath(); g.arc((h.x + .5 + ex[k]) * C, (h.y + .5 + ey[k]) * C, C * .07, 0, 7); g.fill(); }
+  }
+  function tick() {
+    if (queue.length) dir = queue.shift();
+    const h = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    const eating = h.x === food.x && h.y === food.y;
+    const body = eating ? snake : snake.slice(0, -1);
+    if (h.x < 0 || h.y < 0 || h.x >= N || h.y >= N || body.some(s => s.x === h.x && s.y === h.y)) return die();
+    snake.unshift(h);
+    if (eating) { score++; scoreEl.textContent = score; speed = Math.max(65, speed - 4); placeFood(); Sound.play('eat'); }
+    else snake.pop();
+    draw(); timer = setTimeout(tick, speed);
+  }
+  function die() {
+    running = false; over = true; clearTimeout(timer); Sound.play('over');
+    if (score > best) { best = score; store.set('snakeBest', best); bestEl.textContent = best; }
+    title.textContent = score >= best && score > 0 ? 'New best: ' + score : 'Game over';
+    msg.classList.remove('hide'); goBtn.textContent = 'Again';
+    setHint('Space or tap to play again');
+  }
+  function setHint(t) { const d = msg.querySelector('div'); d.innerHTML = ''; d.appendChild(title); d.appendChild(document.createTextNode(t)); }
+  function start() {
+    if (running) return;
+    if (over) reset();
+    running = true; msg.classList.add('hide'); goBtn.textContent = 'Pause';
+    clearTimeout(timer); timer = setTimeout(tick, speed);
+  }
+  function pause(label = 'Paused') {
+    if (!running) return;
+    running = false; clearTimeout(timer); goBtn.textContent = 'Play';
+    title.textContent = label; setHint('Space or tap to keep going'); msg.classList.remove('hide');
+  }
+  function turn(x, y) {
+    const last = queue.length ? queue[queue.length - 1] : dir;
+    if ((last.x === -x && last.y === -y) || (last.x === x && last.y === y)) { if (!running) start(); return; }
+    if (queue.length < 3) queue.push({ x, y });
+    if (!running) start();
+  }
+  const KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0] };
+  function wants(e) {
+    if (e.key === ' ' || e.key === 'Enter' && e.target === document.body) { e.preventDefault(); running ? pause() : start(); return true; }
+    const k = KEYS[e.key];
+    if (k && (running || /^[wasdWASD]$/.test(e.key))) { e.preventDefault(); turn(k[0], k[1]); return true; }
+    return false;
+  }
+  goBtn.addEventListener('click', () => (running ? pause() : start()));
+  // swipe and tap on the board
+  let sw = null;
+  cv.addEventListener('pointerdown', e => { sw = { x: e.clientX, y: e.clientY }; e.preventDefault(); });
+  cv.addEventListener('pointerup', e => {
+    if (!sw) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
+    if (Math.hypot(dx, dy) < 18) { running ? pause() : start(); return; }
+    if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0); else turn(0, Math.sign(dy));
+  });
+  listeners.push(i => { if (i !== 2) pause(); });
+  reset();
+  return { wants };
+})();
+
+/* ------------------------------------------------------------ 04 Draw */
+(() => {
+  const cv = $('#d-cv'), g = cv.getContext('2d'), tools = $('#d-tools'), sizeBtn = $('#d-size');
+  const INKS = ['#eef1ff', '#c8f25a', '#ff7a3d', '#ff4f7b', '#7cd8ff'], SIZES = [4, 9, 18];
+  let ink = INKS[1], size = 1, strokes = [], cur = null, W = 0, H = 0;
+  INKS.slice().reverse().forEach(c => {
+    const b = document.createElement('button'); b.className = 'sw'; b.style.setProperty('--c', c);
+    b.setAttribute('aria-label', 'Colour ' + c); b.setAttribute('aria-pressed', c === ink);
+    b.addEventListener('click', () => { ink = c; $$('.sw', tools).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    tools.prepend(b);
+  });
+  function showSize() { const d = SIZES[size] + 2; const i = sizeBtn.firstChild; i.style.width = i.style.height = Math.min(20, d) + 'px'; }
+  sizeBtn.addEventListener('click', () => { size = (size + 1) % SIZES.length; showSize(); });
+  showSize();
+  function resize() {
+    W = 400; H = Math.round(cv.clientHeight || 290);
+    cv.width = W * 2; cv.height = H * 2; g.setTransform(2, 0, 0, 2, 0, 0); redraw();
+  }
+  function seg(s) {
+    g.strokeStyle = s.c; g.fillStyle = s.c; g.lineWidth = s.w; g.lineCap = g.lineJoin = 'round';
+    const p = s.p;
+    if (p.length === 1) { g.beginPath(); g.arc(p[0][0], p[0][1], s.w / 2, 0, 7); g.fill(); return; }
+    g.beginPath(); g.moveTo(p[0][0], p[0][1]);
+    for (let i = 1; i < p.length - 1; i++) { const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; g.quadraticCurveTo(p[i][0], p[i][1], mx, my); }
+    g.lineTo(p[p.length - 1][0], p[p.length - 1][1]); g.stroke();
+  }
+  function redraw() { g.clearRect(0, 0, W, H); strokes.forEach(seg); }
+  function local(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+  cv.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    cur = { c: ink, w: SIZES[size], p: [local(e)] }; strokes.push(cur);
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    redraw(); e.preventDefault();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!cur) return;
+    const q = local(e), l = cur.p[cur.p.length - 1];
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) > 1.5) { cur.p.push(q); redraw(); }
+  });
+  const end = () => { cur = null; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  $('#d-undo').addEventListener('click', () => { strokes.pop(); redraw(); });
+  $('#d-clear').addEventListener('click', () => { strokes = []; redraw(); Sound.play('whoosh'); });
+  $('#d-save').addEventListener('click', () => {
+    const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
+    const o = out.getContext('2d'); o.fillStyle = '#0c1026'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
+    const a = document.createElement('a'); a.download = 'cube-drawing.png'; a.href = out.toDataURL('image/png'); a.click();
+  });
+  // a starter doodle: a little spiral and a star
+  (function doodle() {
+    const sp = []; for (let i = 0; i <= 90; i++) { const t = i / 90, r = 8 + 70 * t, a = t * Math.PI * 5; sp.push([120 + r * Math.cos(a), 140 + r * Math.sin(a)]); }
+    const st = []; for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 22 : 52; st.push([300 + r * Math.cos(a), 120 + r * Math.sin(a)]); }
+    const wv = []; for (let i = 0; i <= 60; i++) { const t = i / 60; wv.push([30 + 340 * t, 245 + 12 * Math.sin(t * Math.PI * 6)]); }
+    strokes.push({ c: '#c8f25a', w: 9, p: sp }, { c: '#ff7a3d', w: 9, p: st }, { c: '#7cd8ff', w: 4, p: wv });
+  })();
+  requestAnimationFrame(resize);
+  addEventListener('resize', () => requestAnimationFrame(resize));
+})();
+
+/* ------------------------------------------------------------ 05 Focus */
+(() => {
+  const ticks = $('#c-ticks'), NS = 'http://www.w3.org/2000/svg';
+  for (let i = 0; i < 60; i++) {
+    const l = document.createElementNS(NS, 'line'), big = i % 5 === 0;
+    l.setAttribute('x1', 100); l.setAttribute('x2', 100); l.setAttribute('y1', 10); l.setAttribute('y2', big ? 24 : 16);
+    l.setAttribute('stroke', '#1d0d05'); l.setAttribute('stroke-width', big ? 3.5 : 1.5); l.setAttribute('stroke-linecap', 'round');
+    l.setAttribute('opacity', big ? .9 : .4); l.setAttribute('transform', `rotate(${i * 6} 100 100)`); ticks.appendChild(l);
+  }
+  const H = $('#c-h'), M = $('#c-m'), Sx = $('#c-s'), T = $('#c-time'), D = $('#c-date');
+  const two = n => String(n).padStart(2, '0');
+  function clock() {
+    const d = new Date(), h = d.getHours(), m = d.getMinutes(), s = d.getSeconds();
+    H.setAttribute('transform', `rotate(${(h % 12 + m / 60) * 30} 100 100)`);
+    M.setAttribute('transform', `rotate(${(m + s / 60) * 6} 100 100)`);
+    Sx.setAttribute('transform', `rotate(${s * 6} 100 100)`);
+    T.textContent = two(h) + ':' + two(m);
+    D.textContent = d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+  }
+  clock(); setInterval(clock, 1000);
+
+  const face = $('#f-focus'), tm = $('#tm'), bar = $('#tm-bar'), go = $('#tm-go'), label = $('#tm-label');
+  let total = 25 * 60, left = total, endAt = 0, iv = 0;
+  const fmt = s => two(Math.floor(s / 60)) + ':' + two(s % 60);
+  function show() { tm.textContent = fmt(Math.max(0, Math.ceil(left))); bar.style.width = (100 * (1 - left / total)).toFixed(2) + '%'; document.title = iv ? fmt(Math.ceil(left)) + ' · Interactive Cube' : 'Interactive Cube'; }
+  function run() {
+    left = (endAt - Date.now()) / 1000;
+    if (left <= 0) { left = 0; stop(); label.textContent = 'Done. Take a break'; face.classList.remove('ring'); void face.offsetWidth; face.classList.add('ring'); Sound.play('bell'); }
+    show();
+  }
+  function startT() { if (left <= 0) left = total; endAt = Date.now() + left * 1000; iv = setInterval(run, 250); go.textContent = 'Pause'; label.textContent = 'Focusing…'; }
+  function stop() { clearInterval(iv); iv = 0; go.textContent = left > 0 && left < total ? 'Resume' : 'Start'; if (left > 0) label.textContent = 'Paused'; show(); }
+  go.addEventListener('click', () => { iv ? stop() : startT(); Sound.play('tick'); });
+  $('#tm-reset').addEventListener('click', () => { clearInterval(iv); iv = 0; left = total; go.textContent = 'Start'; label.textContent = 'Focus timer'; show(); });
+  $$('.timer-btns [data-min]').forEach(b => b.addEventListener('click', () => {
+    $$('.timer-btns [data-min]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    clearInterval(iv); iv = 0; total = left = +b.dataset.min * 60; go.textContent = 'Start'; label.textContent = 'Focus timer'; show();
+  }));
+  show();
+})();
+
+/* ------------------------------------------------------------ 06 Mines */
+(() => {
+  const N = 8, MINES = 10, grid = $('#m-grid'), leftEl = $('#m-left'), timeEl = $('#m-time'), msg = $('#m-msg'), flagBtn = $('#m-flag');
+  let mine, open, flag, live, fresh, toOpen, t0, iv, flagMode = false;
+  const cells = [];
+  const near = i => { const r = (i / N) | 0, c = i % N, o = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const y = r + a, x = c + b; if ((a || b) && y >= 0 && y < N && x >= 0 && x < N) o.push(y * N + x); } return o; };
+  function reset() {
+    mine = new Uint8Array(N * N); open = new Uint8Array(N * N); flag = new Uint8Array(N * N);
+    live = true; fresh = true; toOpen = N * N - MINES; clearInterval(iv); iv = 0; timeEl.textContent = 0;
+    cells.forEach(c => { c.className = 'cell'; c.textContent = ''; });
+    leftEl.textContent = MINES; msg.className = ''; msg.innerHTML = '';
+  }
+  function seed(safe) {
+    const ban = new Set([safe, ...near(safe)]); let n = 0;
+    while (n < MINES) { const i = (Math.random() * N * N) | 0; if (!mine[i] && !ban.has(i)) { mine[i] = 1; n++; } }
+    t0 = Date.now(); iv = setInterval(() => { timeEl.textContent = Math.min(999, ((Date.now() - t0) / 1000) | 0); }, 250);
+  }
+  function reveal(i) {
+    const st = [i]; let n = 0;
+    while (st.length) {
+      const j = st.pop(); if (open[j] || flag[j]) continue;
+      open[j] = 1; toOpen--; n++;
+      const k = near(j).reduce((s, q) => s + mine[q], 0);
+      cells[j].className = 'cell open' + (k ? ' n' + k : ''); cells[j].textContent = k || '';
+      if (!k) st.push(...near(j));
+    }
+    return n;
+  }
+  function toggleFlag(i) {
+    if (!live || open[i]) return;
+    flag[i] ^= 1; cells[i].classList.toggle('flag', !!flag[i]);
+    leftEl.textContent = MINES - flag.reduce((a, b) => a + b, 0); Sound.play('tick');
+  }
+  function press(i) {
+    if (!live) return;
+    if (flagMode) return toggleFlag(i);
+    if (open[i] || flag[i]) return;
+    if (fresh) { seed(i); fresh = false; }
+    if (mine[i]) {
+      live = false; clearInterval(iv);
+      for (let j = 0; j < N * N; j++) if (mine[j]) cells[j].className = 'cell open mine' + (j === i ? ' boom' : '');
+      msg.innerHTML = '<div>Boom!<small>Press New to try again</small></div>'; setTimeout(() => msg.className = 'show', 600); Sound.play('boom'); return;
+    }
+    reveal(i); Sound.play('pop');
+    if (toOpen === 0) {
+      live = false; clearInterval(iv);
+      for (let j = 0; j < N * N; j++) if (mine[j]) cells[j].className = 'cell flag';
+      leftEl.textContent = 0; msg.innerHTML = `<div>Cleared!<small>in ${timeEl.textContent} seconds</small></div>`; msg.className = 'show'; Sound.play('win');
+    }
+  }
+  for (let i = 0; i < N * N; i++) {
+    const b = document.createElement('button'); b.className = 'cell';
+    b.setAttribute('aria-label', `Row ${((i / N) | 0) + 1}, column ${i % N + 1}`);
+    let lp = 0, long = false;
+    b.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { long = false; lp = setTimeout(() => { long = true; toggleFlag(i); }, 420); } });
+    const cancel = () => clearTimeout(lp);
+    b.addEventListener('pointerup', cancel); b.addEventListener('pointerleave', cancel); b.addEventListener('pointercancel', cancel);
+    b.addEventListener('click', () => { if (long) { long = false; return; } press(i); });
+    b.addEventListener('contextmenu', e => { e.preventDefault(); toggleFlag(i); });
+    grid.appendChild(b); cells.push(b);
+  }
+  flagBtn.addEventListener('click', () => { flagMode = !flagMode; flagBtn.setAttribute('aria-pressed', flagMode); });
+  $('#m-reset').addEventListener('click', () => { reset(); Sound.play('whoosh'); });
+  reset();
+})();
+
+/* ------------------------------------------------------------ intro */
+cube.classList.add('free'); apply(); setFront(-1);
+const fromHash = location.hash.match(/face=([1-6])/);
+const first = fromHash ? +fromHash[1] - 1 : Math.max(0, Math.min(5, store.get('face', 0) | 0));
+requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => goTo(first, true), 250)));
+})();
+</script>
+</body>
+</html>
